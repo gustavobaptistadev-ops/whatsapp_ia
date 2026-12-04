@@ -1,3 +1,14 @@
-fastapi
-uvicorn
-httpx
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+httpx>=0.27.0
+icalendar>=5.0.0
+python-dotenv>=1.0.0
+
+# Testes (dev)
+pytest>=8.0.0
+# Telemetria do FastAPI 0.165 é incompatível com opentelemetry-api >= 1.44
+# (get_logger() muda de assinatura e quebra o TestClient/servidor).
+# Fixar abaixo de 1.44 até o FastAPI corrigir; ver docs/homologacao.md.
+opentelemetry-api>=1.37.0,<1.44

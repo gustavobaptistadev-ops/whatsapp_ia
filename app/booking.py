@@ -1,28 +1,43 @@
-"""Agendamento com trava de slot.
+"""Agendamento — compatibilidade com o MVP inicial.
 
-No ia_amanda_completo a trava é pessimista no banco
-(with_for_update() + rollback). Aqui, no MVP, a trava é em memória;
-na Semana 2, trocar por banco (mesma lógica do Amanda).
+A lógica agora vive em ``app/agenda/service.py`` (``AgendaService``,
+portado do ``ia_amanda_completo``). Este módulo mantém as funções
+``book_slot`` e ``list_free_slots`` usadas pelo MVP inicial.
 """
-from datetime import date as _date
+from __future__ import annotations
 
-_BOOKED = set()
+from datetime import date
+
+from app.agenda.service import AgendaService, next_free_slots
+from app.config import load_default_business, resolve_business
+
+
+async def book_slot(date: str, time: str, customer: str, service: str):
+    """Agenda um horário. Trava o slot para não duplicar (ver agenda/service.py)."""
+    business = resolve_business()
+    if business is None:
+        return {"ok": False, "error": "Negócio não encontrado."}
+    try:
+        appointment = await AgendaService.book_slot(
+            business,
+            day=date.fromisoformat(date),
+            time_str=time,
+            customer_phone=customer,
+            service=service,
+        )
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {
+        "ok": True,
+        "date": appointment.date,
+        "time": appointment.time,
+        "customer": customer,
+        "service": appointment.service,
+        "message": f"Agendado: {appointment.service} dia {appointment.date} às {appointment.time} para {customer}.",
+    }
 
 
 def list_free_slots():
-    return ["10:00", "11:00", "14:00", "15:00", "16:00", "17:00"]
-
-
-def book_slot(date: str, time: str, customer: str, service: str):
-    key = (date, time)
-    if key in _BOOKED:
-        return {"ok": False, "error": "Horário já ocupado, escolha outro."}
-    _BOOKED.add(key)
-    return {
-        "ok": True,
-        "date": date,
-        "time": time,
-        "customer": customer,
-        "service": service,
-        "message": f"Agendado: {service} dia {date} às {time} para {customer}.",
-    }
+    """Horários livres de hoje (atalho do MVP inicial)."""
+    business = load_default_business()
+    return next_free_slots(business, date.today())
