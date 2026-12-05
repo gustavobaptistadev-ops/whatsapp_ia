@@ -1,0 +1,57 @@
+# TáMarcado — aplicação + Postgres (Item 1 da evolução, 05/12/2026).
+#
+# Uso no servidor (tamarcado-prod, /opt/tamarcado/whatsapp_ia):
+#   1. Copie .env.example para .env e preencha os segredos
+#      (DATABASE_URL, POSTGRES_PASSWORD, WHATSAPP_*).
+#   2. docker compose up -d --build
+#   3. docker compose exec app python -m app.db.migrate   # confere o esquema
+#   4. curl http://127.0.0.1:8000/health   # deve mostrar "store": "postgres"
+#
+# O banco vive no volume `postgres_data`: reiniciar ou recriar os
+# containers NÃO apaga os dados. Para apagar tudo de propósito:
+#   docker compose down -v   # cuidado: apaga o volume do banco
+#
+# Sem o Postgres (só a app, como hoje no servidor), os dados continuam
+# em memória e somem ao reiniciar — é o comportamento antigo.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tamarcado}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tamarcado}
+    ports:
+      # Só na rede interna do servidor; não exponha 5432 na internet.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tamarcado} -d ${POSTGRES_DB:-tamarcado}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      APP_ENV: ${APP_ENV:-production}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-meta_cloud}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v27.0}
+      RUN_FOLLOWUP_WORKER: ${RUN_FOLLOWUP_WORKER:-true}
+      FOLLOWUP_POLL_SECONDS: ${FOLLOWUP_POLL_SECONDS:-60}
+    ports:
+      - "8000:8000"
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+volumes:
+  postgres_data:

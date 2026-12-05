@@ -123,9 +123,10 @@ def test_webhook_full_booking_flow() -> None:
     appointment = next(iter(STORE.appointments.values()))
     assert appointment.service == "Corte"
     assert appointment.status == "CONFIRMED"
-    # Lembrete 2h criado; o D-1 não é criado porque o horário é amanhã
-    # às 10h e "24h antes" já passou (comportamento correto).
-    assert {t.kind for t in STORE.followups.values()} == {"H2"}
+    # Lembrete 2h criado; o D-1 só existe se "amanhã 10h" estiver a mais de
+    # 24h da hora do teste (depende da hora do dia — de madrugada, sim).
+    assert "H2" in {t.kind for t in STORE.followups.values()}
+    assert {t.kind for t in STORE.followups.values()} <= {"D1", "H2"}
 
 
 def test_schedule_reminders_creates_d1_and_h2() -> None:
@@ -213,7 +214,7 @@ def test_panel_lists_businesses() -> None:
     """GET /panel devolve a página do painel com o negócio padrão."""
     resp = client.get("/panel")
     assert resp.status_code == 200
-    assert "Barbearia Exemplo" in resp.text
+    assert "Barbearia Teste Águas Claras" in resp.text
 
 
 def test_human_handoff_when_customer_asks_for_owner() -> None:

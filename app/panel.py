@@ -1,25 +1,33 @@
-"""Painel simples para cadastrar e ver os negócios (multi-tenant).
+"""Painel do dono — agenda do dia, próximos horários e atenção ao cliente.
 
-O Amanda tinha um painel web em Next.js (``apps/web``) para clínicas, com
-login JWT — pesado demais para o MVP e acoplado a auth/LGPD. O Mantto tinha
-uma página de CRM de WhatsApp (``apps/web/src/app/whatsapp-crm``), também em
-Next.js. Nenhum dos dois foi reaproveitado: aqui o painel é uma página HTML
-simples servida pelo próprio FastAPI, sem login — suficiente para o teste
-de homologação com 2 negócios. Em produção, colocar atrás de login
-(ver ``docs/homologacao.md``).
+Evolução de experiência (ver ``docs/experiencia.md``): antes o painel só
+listava negócios, conversas e agendamentos. Agora o dono vê, sem precisar
+ficar no celular:
+- agenda de hoje e próximos agendamentos, com contagem;
+- conversas que precisam de atenção (handoff humano ativo);
+- ações de 1 toque por agendamento: Concluir, Falta, Cancelar.
+
+Sem login — NÃO expor na internet sem autenticação (ver
+``docs/homologacao.md``, item 3). Em produção, colocar atrás de login.
 
 Rotas:
-- ``GET /panel`` — página HTML: lista negócios, conversas e agendamentos,
-  e formulário para cadastrar um segundo negócio com seu número de WhatsApp.
+- ``GET /panel`` — página HTML do painel.
 - ``POST /api/v1/businesses`` — cadastra um negócio (JSON).
 - ``GET /api/v1/businesses`` — lista negócios cadastrados.
+- Ações de agendamento: ``POST /api/v1/agenda/appointments/{id}/complete``,
+  ``.../no-show`` e ``.../cancel`` (ver ``app/agenda/router.py``).
+- Retomar o bot: ``POST /api/v1/whatsapp/conversations/{id}/handoff``.
 """
 from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
+from app.agenda.service import AgendaService
 from app.config import load_default_business
 from app.store import STORE, Business, Professional, Service
 
@@ -112,40 +120,114 @@ async def create_business(payload: BusinessCreate) -> BusinessRead:
         professionals=[Professional(name=p.name) for p in payload.professionals],
     )
     STORE.businesses[business.slug] = business
+    STORE.save_business(business)
     return _to_read(business)
+
+
+def _action_buttons(appointment_id: str) -> str:
+    return (
+        f"<button onclick=\"act('{appointment_id}', 'complete')\">Concluir</button> "
+        f"<button onclick=\"act('{appointment_id}', 'no-show')\">Falta</button> "
+        f"<button onclick=\"act('{appointment_id}', 'cancel')\">Cancelar</button>"
+    )
 
 
 @router.get("/panel", response_class=HTMLResponse)
 async def panel(request: Request) -> HTMLResponse:
-    """Página do painel — lista negócios, conversas e agendamentos."""
-    load_default_business()
+    """Página do painel do dono — agenda de hoje, próximos e atenção."""
+    default_business = load_default_business()
+    today = datetime.now(UTC).date()
+    all_statuses = frozenset({"CONFIRMED", "CANCELLED", "COMPLETED", "NO_SHOW"})
+
+    today_rows = ""
+    upcoming_rows = ""
+    no_show_count = 0
+    for business in STORE.businesses.values():
+        today_appts = AgendaService.list_appointments(
+            business.slug, today, statuses=all_statuses
+        )
+        for a in today_appts:
+            if a.status == "NO_SHOW":
+                no_show_count += 1
+            actions = _action_buttons(a.id) if a.status == "CONFIRMED" else ""
+            today_rows += (
+                f"<tr><td>{a.time}</td><td>{a.customer_name or a.customer_phone}</td>"
+                f"<td>{a.service}</td><td>{a.status}</td><td>{actions}</td></tr>"
+            )
+        upcoming = [
+            a
+            for a in AgendaService.list_appointments(
+                business.slug, statuses=frozenset({"CONFIRMED"})
+            )
+            if a.date > today.isoformat()
+        ][:20]
+        for a in upcoming:
+            upcoming_rows += (
+                f"<tr><td>{a.date} {a.time}</td><td>{a.customer_name or a.customer_phone}</td>"
+                f"<td>{a.service}</td><td>{a.status}</td>"
+                f"<td>{_action_buttons(a.id)}</td></tr>"
+            )
+
+    handoffs = [
+        c for c in STORE.conversations.values() if c.human_handoff_active
+    ]
+    handoff_rows = "".join(
+        f"<tr><td>{c.customer_phone}</td><td>{c.handoff_reason or ''}</td>"
+        f"<td>{c.current_state}</td>"
+        f"<td><button onclick=\"resumeBot('{c.id}')\">Retomar bot</button></td></tr>"
+        for c in sorted(handoffs, key=lambda c: c.last_message_at, reverse=True)
+    )
+    today_confirmed = sum(
+        1
+        for a in STORE.appointments.values()
+        if a.date == today.isoformat() and a.status == "CONFIRMED"
+    )
+    upcoming_confirmed = sum(
+        1
+        for a in STORE.appointments.values()
+        if a.date > today.isoformat() and a.status == "CONFIRMED"
+    )
+
     business_rows = "".join(
         f"<tr><td>{b.slug}</td><td>{b.name}</td><td>{b.whatsapp_phone}</td>"
         f"<td>{b.whatsapp_provider}</td><td>{len(b.services)} serviços</td></tr>"
         for b in STORE.businesses.values()
     )
-    conversation_rows = "".join(
-        f"<tr><td>{c.business_slug}</td><td>{c.customer_phone}</td>"
-        f"<td>{c.current_state}</td><td>{'sim' if c.human_handoff_active else 'não'}</td></tr>"
-        for c in sorted(
-            STORE.conversations.values(), key=lambda c: c.last_message_at, reverse=True
-        )[:20]
-    )
-    appointment_rows = "".join(
-        f"<tr><td>{a.business_slug}</td><td>{a.customer_name or ''}</td>"
-        f"<td>{a.service}</td><td>{a.date} {a.time}</td><td>{a.status}</td></tr>"
-        for a in sorted(
-            STORE.appointments.values(), key=lambda a: (a.date, a.time)
-        )[:20]
+    # Serviços reais do negócio padrão para o formulário — antes o formulário
+    # usava valores fixos de exemplo (Corte R$ 40 / Barba R$ 30) que não
+    # batiam com o negócio cadastrado.
+    default_services = json.dumps(
+        [
+            {"name": s.name, "price": s.price, "minutes": s.minutes}
+            for s in default_business.services
+        ]
     )
     html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><title>Painel — Automação WhatsApp Barbearias</title></head>
+<head><meta charset="utf-8"><title>Painel — {default_business.name}</title></head>
 <body>
-<h1>Painel — Automação WhatsApp Barbearias</h1>
+<h1>Painel — {default_business.name}</h1>
+<p>Hoje: <strong>{today_confirmed} confirmado(s)</strong> &middot;
+Próximos: <strong>{upcoming_confirmed}</strong> &middot;
+Precisam de atenção: <strong>{len(handoffs)}</strong> &middot;
+Faltas hoje: <strong>{no_show_count}</strong></p>
+
+<h2>Precisam de atenção</h2>
+<table border="1"><tr><th>Cliente</th><th>Motivo</th><th>Estado</th><th>Ação</th></tr>
+{handoff_rows or "<tr><td colspan='4'>Nenhuma conversa esperando o dono.</td></tr>"}</table>
+
+<h2>Agenda de hoje — {today.strftime('%d/%m/%Y')}</h2>
+<table border="1"><tr><th>Hora</th><th>Cliente</th><th>Serviço</th><th>Status</th><th>Ações</th></tr>
+{today_rows or "<tr><td colspan='5'>Nenhum agendamento hoje.</td></tr>"}</table>
+
+<h2>Próximos agendamentos</h2>
+<table border="1"><tr><th>Quando</th><th>Cliente</th><th>Serviço</th><th>Status</th><th>Ações</th></tr>
+{upcoming_rows or "<tr><td colspan='5'>Nenhum agendamento futuro.</td></tr>"}</table>
+
 <h2>Negócios cadastrados</h2>
 <table border="1"><tr><th>Slug</th><th>Nome</th><th>WhatsApp</th><th>Provedor</th><th>Serviços</th></tr>
 {business_rows}</table>
+
 <h2>Cadastrar segundo negócio</h2>
 <form id="form">
 <label>Slug: <input name="slug" value="barbearia-2" required></label><br>
@@ -157,6 +239,15 @@ async def panel(request: Request) -> HTMLResponse:
 </form>
 <p id="msg"></p>
 <script>
+const DEFAULT_SERVICES = {default_services};
+async function act(id, action) {{
+  const r = await fetch("/api/v1/agenda/appointments/" + id + "/" + action, {{method: "POST"}});
+  if (r.ok) location.reload(); else alert("Erro: " + (await r.text()));
+}}
+async function resumeBot(id) {{
+  const r = await fetch("/api/v1/whatsapp/conversations/" + id + "/handoff", {{method: "POST", headers: {{"Content-Type": "application/json"}}, body: JSON.stringify({{active: false, reason: "Dono retomou no painel"}})}});
+  if (r.ok) location.reload(); else alert("Erro: " + (await r.text()));
+}}
 document.getElementById("form").addEventListener("submit", async (e) => {{
   e.preventDefault();
   const f = new FormData(e.target);
@@ -164,7 +255,7 @@ document.getElementById("form").addEventListener("submit", async (e) => {{
     slug: f.get("slug"), name: f.get("name"),
     whatsapp_phone: f.get("whatsapp_phone"), owner_phone: f.get("owner_phone"),
     whatsapp_provider: f.get("whatsapp_provider"),
-    services: [{{name: "Corte", price: 40, minutes: 40}}, {{name: "Barba", price: 30, minutes: 30}}],
+    services: DEFAULT_SERVICES,
     professionals: []
   }};
   const r = await fetch("/api/v1/businesses", {{method: "POST", headers: {{"Content-Type": "application/json"}}, body: JSON.stringify(body)}});
@@ -174,12 +265,6 @@ document.getElementById("form").addEventListener("submit", async (e) => {{
 <p>A API também aceita JSON direto em <code>POST /api/v1/businesses</code> com
 <code>slug</code>, <code>name</code>, <code>whatsapp_phone</code>,
 <code>owner_phone</code>, <code>services</code> e <code>professionals</code>.</p>
-<h2>Conversas recentes</h2>
-<table border="1"><tr><th>Negócio</th><th>Cliente</th><th>Estado</th><th>Handoff</th></tr>
-{conversation_rows or "<tr><td colspan='4'>Nenhuma conversa ainda.</td></tr>"}</table>
-<h2>Agendamentos</h2>
-<table border="1"><tr><th>Negócio</th><th>Cliente</th><th>Serviço</th><th>Quando</th><th>Status</th></tr>
-{appointment_rows or "<tr><td colspan='5'>Nenhum agendamento ainda.</td></tr>"}</table>
 </body>
 </html>"""
     return HTMLResponse(content=html)

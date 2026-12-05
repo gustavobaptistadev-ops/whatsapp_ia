@@ -25,7 +25,8 @@ app/
   main.py              # FastAPI: webhook + agenda + painel
   settings.py          # Config via .env (WhatsApp Meta/Evolution)
   config.py            # Negócios, serviços e preços (multi-tenant)
-  store.py             # Dados em memória (conversas, agendamentos, lembretes)
+  store.py             # Dados: em memória, ou Postgres com DATABASE_URL (ver docs/postgres.md)
+  db/                  # Postgres: schema.sql, PostgresStore, migrate.py
   observability.py     # Logs com mascaramento de telefone
   panel.py             # Painel /panel: cadastrar 2º negócio, ver conversas e agenda
   booking.py           # Compat: book_slot / list_free_slots

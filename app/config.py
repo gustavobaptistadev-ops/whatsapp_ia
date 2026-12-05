@@ -12,25 +12,28 @@ from __future__ import annotations
 from app.store import STORE, Business, Professional, Service
 
 DEFAULT_BUSINESS = Business(
-    slug="barbearia-exemplo",
-    name="Barbearia Exemplo",
+    slug="barbearia-teste-aguas-claras",
+    name="Barbearia Teste Águas Claras",
     address="Águas Claras, Brasília — DF",
     hours="seg a sáb, 9h às 20h",
     open_hour=9,
     close_hour=20,
     slot_minutes=60,
-    owner_phone="5561999999999",
-    whatsapp_phone="5561999999999",
-    whatsapp_provider="meta_cloud",
+    owner_phone="5561999612495",
+    whatsapp_phone="5561999612495",
+    whatsapp_provider="evolution",
     services=[
-        Service(name="Corte", price=40, minutes=40),
-        Service(name="Barba", price=30, minutes=30),
-        Service(name="Corte + Barba", price=60, minutes=60),
+        # Média de teste para Águas Claras (04/12/2026, fontes: Ferreira Club
+        # Corte R$ 55 / Barba R$ 55, Brasil Prime Corte R$ 40 / Barba R$ 40,
+        # Barbearia Federal Corte R$ 50, Barbaria Corte R$ 40 / Barba R$ 30).
+        Service(name="Corte", price=45, minutes=40),
+        Service(name="Barba", price=40, minutes=30),
+        Service(name="Corte + Barba", price=75, minutes=60),
+        Service(name="Pezinho", price=25, minutes=15),
+        Service(name="Sobrancelha", price=25, minutes=20),
+        Service(name="Corte Infantil", price=35, minutes=40),
     ],
-    professionals=[
-        Professional(name="Carlos"),
-        Professional(name="João"),
-    ],
+    professionals=[],
 )
 
 # Compatibilidade com o MVP inicial (um só negócio).
@@ -50,6 +53,7 @@ def load_default_business() -> Business:
     """Registra o negócio de exemplo no store, se ainda não existir."""
     if DEFAULT_BUSINESS.slug not in STORE.businesses:
         STORE.businesses[DEFAULT_BUSINESS.slug] = DEFAULT_BUSINESS
+        STORE.save_business(DEFAULT_BUSINESS)
     return STORE.businesses[DEFAULT_BUSINESS.slug]
 
 

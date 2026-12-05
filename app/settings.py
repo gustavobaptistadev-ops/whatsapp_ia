@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     evolution_api_key: SecretStr = SecretStr("")
     evolution_instance_name: str = "barbearia"
 
+    # Persistência em Postgres (Item 1 da evolução, 05/12/2026).
+    # Sem DATABASE_URL, a aplicação usa o store em memória e os dados
+    # somem ao reiniciar. Com ela, STORE vira PostgresStore (ver
+    # app/store.py) e os dados sobrevivem a reinício. A senha fica só
+    # no .env do servidor — nunca no repositório.
+    database_url: SecretStr = SecretStr("")
+
     # Worker de lembretes em segundo plano (D-1 e 2h)
     run_followup_worker: bool = False
     followup_poll_seconds: int = 60

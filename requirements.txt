@@ -5,6 +5,10 @@ pydantic-settings>=2.3.0
 httpx>=0.27.0
 icalendar>=5.0.0
 python-dotenv>=1.0.0
+# Persistência em Postgres (Item 1 da evolução, 05/12/2026).
+# psycopg 3, driver puro-Python + binário; sem ele, DATABASE_URL não
+# funciona e a aplicação cai para o store em memória.
+psycopg[binary]>=3.2.0
 
 # Testes (dev)
 pytest>=8.0.0

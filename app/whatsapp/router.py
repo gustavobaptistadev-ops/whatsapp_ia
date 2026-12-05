@@ -416,6 +416,9 @@ async def receive_whatsapp_webhook(
                 item.text,
                 customer_name=item.customer_name,
             )
+            # O fluxo muda o estado da conversa em memória (current_state,
+            # confirmed_facts, handoff...); grava no banco, se houver.
+            STORE.save_conversation(conversation)
             processed += 1
             if result.should_send_whatsapp and result.reply:
                 STORE.add_message(
@@ -516,6 +519,7 @@ async def toggle_conversation_handoff(
     elif conv.current_state == "HUMAN_HANDOFF":
         conv.current_state = "GREETING"
     conv.last_message_at = utc_now()
+    STORE.save_conversation(conv)
     return _serialize_conversation(conv)
 
 
@@ -539,6 +543,7 @@ async def send_manual_message(
     if not conv.handoff_reason:
         conv.handoff_reason = "Atendimento assumido manualmente via Inbox"
     conv.last_message_at = utc_now()
+    STORE.save_conversation(conv)
     msg = ChatMessage(
         business_slug=conv.business_slug,
         conversation_id=conv.id,

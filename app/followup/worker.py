@@ -38,20 +38,24 @@ def schedule_reminders(appointment_id: str) -> list[FollowUpTask]:
         scheduled_for = appointment.start - delta
         if scheduled_for <= utc_now():
             continue
+        day_br = appointment.start.strftime("%d/%m")
         task = FollowUpTask(
             appointment_id=appointment.id,
             business_slug=appointment.business_slug,
             customer_phone=appointment.customer_phone,
             kind=kind,
             message_template=(
-                f"Olá {appointment.customer_name or ''}! Lembrando seu horário na "
-                f"{name}: {appointment.service} {label}, dia {appointment.date} "
-                f"às {appointment.time}."
+                f"Olá{', ' + appointment.customer_name if appointment.customer_name else ''}! "
+                f"Passando para lembrar: {appointment.service} {label}, "
+                f"dia {day_br} às {appointment.time} na {name}. "
+                "Se precisar mudar ou cancelar, responda REAGENDAR ou "
+                "CANCELAR aqui mesmo. Até lá!"
             ),
             scheduled_for=scheduled_for,
             status="PENDING",
         )
         STORE.followups[task.id] = task
+        STORE.save_followup(task)
         created.append(task)
     return created
 
@@ -74,6 +78,7 @@ async def process_due_followups() -> int:
         try:
             await wa_client.send_text_message(task.customer_phone, task.message_template)
             task.status = "SENT"
+            STORE.save_followup(task)
             processed_count += 1
             log_event(
                 "followup_dispatched",
@@ -83,6 +88,7 @@ async def process_due_followups() -> int:
             )
         except Exception as exc:  # noqa: BLE001 — um lembrete não pode parar o ciclo
             task.status = "FAILED"
+            STORE.save_followup(task)
             log_event(
                 "followup_dispatch_failed",
                 level="WARNING",

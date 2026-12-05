@@ -4,7 +4,8 @@ Port do ``ia_amanda_completo``: webhook WhatsApp (Meta Cloud + Evolution),
 roteamento multi-tenant, botões interativos, rate limiting, debounce,
 agendamento com trava de slot e worker de lembretes — adaptados para
 barbearia (serviço -> dia -> hora -> confirmação), sem triagem clínica,
-RAG ou banco de dados (store em memória, ver ``app/store.py``).
+RAG ou banco de dados (store em memória, ver ``app/store.py`` — com
+``DATABASE_URL`` o store vira Postgres, ver ``app/db/``).
 """
 from __future__ import annotations
 
@@ -52,7 +53,11 @@ app.include_router(panel_router)
 @app.get("/health")
 def health():
     load_default_business()
-    return {"status": "ok", "businesses": sorted(STORE.businesses)}
+    return {
+        "status": "ok",
+        "businesses": sorted(STORE.businesses),
+        "store": STORE.backend,
+    }
 
 
 @app.post("/book")

@@ -46,6 +46,7 @@ class WaitlistService:
             status="WAITING",
         )
         STORE.waitlist[entry.id] = entry
+        STORE.save_waitlist(entry)
         log_event(
             "waitlist_entry_created",
             business_slug=business.slug,
@@ -76,6 +77,7 @@ class WaitlistService:
                 continue
             entry.status = "OFFERED"
             entry.offer_expires_at = now + timedelta(minutes=OFFER_TTL_MINUTES)
+            STORE.save_waitlist(entry)
             log_event(
                 "waitlist_offer_sent",
                 business_slug=business.slug,
@@ -97,6 +99,7 @@ class WaitlistService:
             ):
                 entry.status = "WAITING"
                 entry.offer_expires_at = None
+                STORE.save_waitlist(entry)
                 expired += 1
         if expired:
             log_event("waitlist_offers_expired", count=expired)

@@ -132,6 +132,28 @@ async def cancel_appointment(appointment_id: str):
     return _to_read(appointment)
 
 
+@router.post("/appointments/{appointment_id}/complete", response_model=AppointmentRead)
+async def complete_appointment(appointment_id: str):
+    """Marca um agendamento como concluído (1 toque no painel do dono)."""
+    appointment = AgendaService.mark_appointment(appointment_id, "COMPLETED")
+    if appointment is None:
+        raise HTTPException(
+            status_code=404, detail="Agendamento confirmado não encontrado."
+        )
+    return _to_read(appointment)
+
+
+@router.post("/appointments/{appointment_id}/no-show", response_model=AppointmentRead)
+async def no_show_appointment(appointment_id: str):
+    """Marca um agendamento como falta (1 toque no painel do dono)."""
+    appointment = AgendaService.mark_appointment(appointment_id, "NO_SHOW")
+    if appointment is None:
+        raise HTTPException(
+            status_code=404, detail="Agendamento confirmado não encontrado."
+        )
+    return _to_read(appointment)
+
+
 @router.get("/appointments", response_model=list[AppointmentRead])
 async def list_appointments(
     business: str | None = Query(default=None),

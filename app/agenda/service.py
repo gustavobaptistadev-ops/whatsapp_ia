@@ -166,6 +166,13 @@ class AgendaService:
                 duration_minutes=duration,
             )
             STORE.appointments[appointment.id] = appointment
+            try:
+                STORE.save_appointment(appointment)
+            except ValueError:
+                # O banco recusou (índice único de slot): desfaz a reserva
+                # em memória para os dois lados concordarem.
+                del STORE.appointments[appointment.id]
+                raise
             return appointment
 
     @staticmethod
@@ -178,15 +185,42 @@ class AgendaService:
         for task in STORE.followups.values():
             if task.appointment_id == appointment_id and task.status == "PENDING":
                 task.status = "CANCELLED"
+                STORE.save_followup(task)
+        STORE.save_appointment(appointment)
         return appointment
 
     @staticmethod
-    def list_appointments(business_slug: str, day: date | None = None) -> list[Appointment]:
-        """Lista agendamentos do negócio, opcionalmente de um dia."""
+    def mark_appointment(appointment_id: str, status: str) -> Appointment | None:
+        """Marca um agendamento como CONCLUÍDO (COMPLETED) ou FALTA (NO_SHOW).
+
+        Só vale para agendamento confirmado; cancelado não volta.
+        """
+        if status not in {"COMPLETED", "NO_SHOW"}:
+            raise ValueError("Status inválido para marcar no painel.")
+        appointment = STORE.appointments.get(appointment_id)
+        if appointment is None or appointment.status != "CONFIRMED":
+            return None
+        appointment.status = status
+        STORE.save_appointment(appointment)
+        return appointment
+
+    @staticmethod
+    def list_appointments(
+        business_slug: str,
+        day: date | None = None,
+        *,
+        statuses: frozenset[str] | None = None,
+    ) -> list[Appointment]:
+        """Lista agendamentos do negócio, opcionalmente de um dia.
+
+        Por padrão só CONFIRMED (comportamento da API); o painel usa
+        ``statuses`` para mostrar também concluídos e faltas.
+        """
+        wanted = statuses if statuses is not None else frozenset({"CONFIRMED"})
         items = [
             a
             for a in STORE.appointments.values()
-            if a.business_slug == business_slug and a.status == "CONFIRMED"
+            if a.business_slug == business_slug and a.status in wanted
         ]
         if day is not None:
             items = [a for a in items if a.date == day.isoformat()]
