@@ -1,0 +1,66 @@
+# TáMarcado — deploy gratuito no Render (homologação)
+#
+# Blueprint do Render: cria o serviço web (Docker, plano gratuito) e o
+# Postgres gratuito, já ligados pela DATABASE_URL.
+#
+# Como usar (depois que o arquivo estiver no GitHub, branch main):
+#   1. No dashboard do Render: New + > Blueprint > conecte o repositório
+#      gustavobaptistadev-ops/whatsapp_ia.
+#   2. Preencha as variáveis marcadas com `sync: false` (o Render pede
+#      na criação): WHATSAPP_ACCESS_TOKEN (token temporário da Meta —
+#      expira, precisa ser renovado) e WHATSAPP_VERIFY_TOKEN.
+#   3. Aguarde o deploy e abra https://tamarcado.onrender.com/health
+#      (o nome do serviço vira o subdomínio; pode variar).
+#
+# Limites do plano gratuito (verificado em 05/12/2026):
+#   - Web service: 512 MB RAM, 750 h/mês, dorme após 15 min sem
+#     tráfego (a primeira requisição demora ~1 min para acordar).
+#   - Postgres gratuito: 1 GB, expira 30 dias após a criação, com
+#     14 dias de carência para upgrade antes de apagar os dados.
+#     Faça backup (pg_dump) antes do dia 30 — ver docs/postgres.md.
+#   - Sem cartão de crédito. Nada aqui cobra nada.
+#
+# O que NÃO está neste arquivo (de propósito):
+#   - Nenhum segredo real. O token da Meta e o verify token são
+#     preenchidos no dashboard, nunca no repositório.
+#   - O onboarding (/onboarding, de 05/12) ainda não está no main
+#     remoto — este deploy usa só o que está no main (commit 9eeb176).
+
+services:
+  - type: web
+    name: tamarcado
+    runtime: docker
+    plan: free
+    region: ohio
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    # A migração roda antes de subir o servidor (idempotente).
+    # O Render define $PORT; o uvicorn precisa escutá-la.
+    startCommand: python -m app.db.migrate && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tamarcado-db
+          property: connectionString
+      - key: WHATSAPP_PROVIDER
+        value: meta_cloud
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        value: "1329942560211301"
+      - key: WHATSAPP_API_VERSION
+        value: v27.0
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: RUN_FOLLOWUP_WORKER
+        value: "true"
+      - key: FOLLOWUP_POLL_SECONDS
+        value: "60"
+
+databases:
+  - name: tamarcado-db
+    plan: free
+    region: ohio
+    postgresMajorVersion: "16"
